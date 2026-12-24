@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
+<title>芭提雅独立屋 · 实景看房</title>
+<style>
+  :root {
+    --bg: #14110e;
+    --bar: #1c1814;
+    --ink: #f6f0e6;
+    --muted: #d8cbb8;
+    --line: rgba(246, 240, 230, .16);
+    --chip: #2a241e;
+    --chip-on: #efe4d2;
+    --chip-on-ink: #2a2218;
+    --focus: #f0d7a8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; height: 100dvh; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.45 "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+  button, a { font: inherit; color: inherit; }
+  button {
+    border: 0; background: var(--chip); color: var(--ink);
+    border-radius: 999px; padding: 8px 14px; min-height: 40px;
+    cursor: pointer; white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 2px;
+  }
+  button.on { background: var(--chip-on); color: var(--chip-on-ink); }
+  #app { height: 100%; display: grid; grid-template-rows: auto 1fr auto; }
+  header {
+    background: var(--bar);
+    padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .title-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    margin-bottom: 8px;
+  }
+  h1 { font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+  #count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+  #rooms {
+    display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  #rooms::-webkit-scrollbar { display: none; }
+  #stage {
+    position: relative; overflow: hidden; touch-action: none;
+    background: #0e0c0a;
+  }
+  #backdrop {
+    position: absolute; inset: -24px;
+    background: center / cover no-repeat;
+    filter: blur(28px) saturate(1.05) brightness(.42);
+    transform: scale(1.08);
+  }
+  #shot {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #photo {
+    max-width: 100%; max-height: 100%;
+    width: auto; height: auto;
+    object-fit: contain;
+    transform-origin: center center;
+    will-change: transform;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .35);
+    transition: opacity .12s ease-out;
+  }
+  #photo.swap { opacity: 0; }
+  footer {
+    background: var(--bar);
+    border-top: 1px solid var(--line);
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+    display: grid; gap: 8px;
+  }
+  #caption { font-size: 15px; }
+  #place { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .controls { display: flex; align-items: center; gap: 8px; }
+  .controls .grow { flex: 1; }
+  #hint { color: var(--muted); font-size: 12.5px; }
+  #error {
+    display: none; position: absolute; inset: 0;
+    align-items: center; justify-content: center; text-align: center;
+    padding: 24px; color: var(--ink); background: rgba(20, 17, 14, .72);
+  }
+  #error.show { display: flex; }
+  @media (min-width: 860px) {
+    h1 { font-size: 18px; }
+    footer { grid-template-columns: 1fr auto; align-items: end; }
+    .controls { justify-content: flex-end; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #photo { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="title-row">
+      <h1>芭提雅独立屋 · 实景照片</h1>
+      <div id="count">1 / 25</div>
+    </div>
+    <div id="rooms" role="tablist" aria-label="房间"></div>
+  </header>
+  <div id="stage">
+    <div id="backdrop" aria-hidden="true"></div>
+    <div id="shot"><img id="photo" src="photos/01.jpg" alt="从巷道看白色镂空围墙和灰色屋面"></div>
+    <div id="error">这张照片没有加载出来。左右滑动可以换一张。</div>
+  </div>
+  <footer>
+    <div>
+      <div id="caption">从巷道看白色镂空围墙和灰色屋面</div>
+      <div id="place">外立面</div>
+    </div>
+    <div class="controls">
+      <button type="button" id="prev">上一张</button>
+      <button type="button" id="next">下一张</button>
+      <button type="button" id="reset" hidden>还原大小</button>
+      <div class="grow"></div>
+      <div id="hint">左右滑动换图，双指放大</div>
+    </div>
+  </footer>
+</div>
+<script>
+const PHOTOS = [
+  { file: "01.jpg", room: "exterior", place: "外立面", caption: "从巷道看白色镂空围墙和灰色屋面" },
+  { file: "02.jpg", room: "exterior", place: "大门与车棚", caption: "木色推拉门后面是可停三辆车的车棚" },
+  { file: "04.jpg", room: "porch", place: "入户门廊", caption: "石材柱和灰色地砖，门廊连着前院" },
+  { file: "23.jpg", room: "porch", place: "门廊茶座", caption: "百叶窗外是绿篱，两把椅子对着小圆桌" },
+  { file: "22.jpg", room: "carport", place: "车棚入口", caption: "从车棚看向入户门和石材柱" },
+  { file: "24.jpg", room: "carport", place: "车棚内部", caption: "网格顶棚下是整片停车地面" },
+  { file: "03.jpg", room: "yard", place: "侧院花园", caption: "砾石步道、棕榈和居中的那棵树" },
+  { file: "25.jpg", room: "yard", place: "侧院", caption: "白墙内侧的树影和硬化地面" },
+  { file: "05.jpg", room: "living", place: "客餐厅", caption: "开放客餐厅，水晶灯、沙发和落地玻璃门" },
+  { file: "06.jpg", room: "living", place: "电视墙", caption: "整面定制柜、灯带和电视" },
+  { file: "07.jpg", room: "living", place: "客厅", caption: "从门廊一侧看沙发、电视墙和入户门" },
+  { file: "08.jpg", room: "dining", place: "餐厅", caption: "大理石餐桌、木格栅墙和三面镜子" },
+  { file: "09.jpg", room: "dining", place: "餐厅看厨房", caption: "卡座、推拉门和远处的厨房" },
+  { file: "10.jpg", room: "kitchen", place: "厨房", caption: "深色地柜、白色台面和窗外百叶" },
+  { file: "11.jpg", room: "kitchen", place: "厨房转角", caption: "L 形橱柜、玻璃吊柜和冰箱" },
+  { file: "12.jpg", room: "kitchen", place: "厨房通道", caption: "侧门通向院子，通道尽头仍是厨房" },
+  { file: "13.jpg", room: "master", place: "主卧", caption: "弧形窗、金纹大理石床头和吊灯" },
+  { file: "14.jpg", room: "master", place: "主卧梳妆", caption: "窗边梳妆台、编织椅和空调" },
+  { file: "15.jpg", room: "master", place: "主卧衣帽", caption: "从床尾看衣柜和通向走廊的门" },
+  { file: "16.jpg", room: "bed2", place: "次卧", caption: "床、整墙衣柜，门外就是客餐厅" },
+  { file: "18.jpg", room: "bed2", place: "次卧梳妆", caption: "深色格栅、大理石饰面和镜子" },
+  { file: "17.jpg", room: "bed3", place: "另一间卧室", caption: "床、书桌和墙上的叶片画" },
+  { file: "19.jpg", room: "secret", place: "密室休息区", caption: "落地窗边的沙发和地毯" },
+  { file: "20.jpg", room: "secret", place: "密室工作区", caption: "吊柜、长桌，门外能看到客厅" },
+  { file: "21.jpg", room: "bath", place: "卫生间", caption: "白色浴室柜、马桶和玻璃淋浴隔断" },
+];
+const ROOMS = [
+  ["exterior", "外景"],
+  ["porch", "门廊"],
+  ["carport", "车棚"],
+  ["yard", "院子"],
+  ["living", "客厅"],
+  ["dining", "餐厅"],
+  ["kitchen", "厨房"],
+  ["master", "主卧"],
+  ["bed2", "次卧"],
+  ["bed3", "卧室"],
+  ["secret", "密室"],
+  ["bath", "卫生间"],
+];
+
+const photo = document.getElementById("photo");
+const backdrop = document.getElementById("backdrop");
+const roomsEl = document.getElementById("rooms");
+const stage = document.getElementById("stage");
+const resetBtn = document.getElementById("reset");
+const errorEl = document.getElementById("error");
+
+let index = 0;
+let scale = 1;
+let tx = 0;
+let ty = 0;
+const pointers = new Map();
+let pinchStart = 0;
+let scaleStart = 1;
+let drag = null;
+let lastTap = 0;
+
+ROOMS.forEach(([id, label]) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.dataset.room = id;
+  b.setAttribute("role", "tab");
+  b.onclick = () => jumpRoom(id);
+  roomsEl.appendChild(b);
+});
+
+function srcOf(i) { return "photos/" + PHOTOS[i].file; }
+
+function applyTransform() {
+  photo.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+  resetBtn.hidden = scale === 1;
+}
+
+function resetZoom() {
+  scale = 1; tx = 0; ty = 0;
+  applyTransform();
+}
+
+function render(nextIndex, instant) {
+  index = (nextIndex + PHOTOS.length) % PHOTOS.length;
+  const item = PHOTOS[index];
+  const url = srcOf(index);
+  resetZoom();
+  errorEl.classList.remove("show");
+  if (!instant) photo.classList.add("swap");
+  const show = () => {
+    photo.src = url;
+    photo.alt = item.place + "，" + item.caption;
+    backdrop.style.backgroundImage = `url("${url}")`;
+    photo.classList.remove("swap");
+  };
+  if (instant) show();
+  else setTimeout(show, 120);
+  document.getElementById("count").textContent = `${index + 1} / ${PHOTOS.length}`;
+  document.getElementById("caption").textContent = item.caption;
+  document.getElementById("place").textContent = item.place;
+  [...roomsEl.children].forEach((b) => {
+    const on = b.dataset.room === item.room;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  });
+  history.replaceState(null, "", "#" + item.room);
+  const preload = new Image();
+  preload.src = srcOf((index + 1) % PHOTOS.length);
+}
+
+function jumpRoom(room) {
+  const i = PHOTOS.findIndex((p) => p.room === room);
+  if (i >= 0) render(i);
+}
+
+function step(delta) { render(index + delta); }
+
+photo.addEventListener("load", () => errorEl.classList.remove("show"));
+photo.addEventListener("error", () => errorEl.classList.add("show"));
+document.getElementById("prev").onclick = () => step(-1);
+document.getElementById("next").onclick = () => step(1);
+resetBtn.onclick = resetZoom;
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") step(-1);
+  if (e.key === "ArrowRight") step(1);
+  if (e.key === "Escape") resetZoom();
+});
+
+function pointerDistance() {
+  const pts = [...pointers.values()];
+  if (pts.length < 2) return 0;
+  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+
+stage.addEventListener("pointerdown", (e) => {
+  stage.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    pinchStart = pointerDistance();
+    scaleStart = scale;
+    drag = null;
+  } else {
+    drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false };
+  }
+});
+
+stage.addEventListener("pointermove", (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2 && pinchStart) {
+    scale = Math.min(4, Math.max(1, scaleStart * (pointerDistance() / pinchStart)));
+    if (scale === 1) { tx = 0; ty = 0; }
+    applyTransform();
+    return;
+  }
+  if (!drag) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  if (Math.hypot(dx, dy) > 6) drag.moved = true;
+  if (scale > 1) {
+    tx = drag.tx + dx;
+    ty = drag.ty + dy;
+    applyTransform();
+  }
+});
+
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchStart = 0;
+  if (!drag) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  const wasDrag = drag.moved;
+  drag = null;
+  if (scale > 1) return;
+  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+    step(dx < 0 ? 1 : -1);
+    return;
+  }
+  if (!wasDrag) {
+    const now = Date.now();
+    if (now - lastTap < 280) {
+      scale = scale > 1 ? 1 : 2.2;
+      tx = 0; ty = 0;
+      applyTransform();
+      lastTap = 0;
+    } else {
+      lastTap = now;
+    }
+  }
+}
+stage.addEventListener("pointerup", endPointer);
+stage.addEventListener("pointercancel", (e) => {
+  pointers.delete(e.pointerId);
+  drag = null;
+  pinchStart = 0;
+});
+
+stage.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const next = Math.min(4, Math.max(1, scale + (e.deltaY < 0 ? 0.18 : -0.18)));
+  scale = next;
+  if (scale === 1) { tx = 0; ty = 0; }
+  applyTransform();
+}, { passive: false });
+
+function roomFromHash() {
+  return (location.hash || "#exterior").slice(1);
+}
+function showHashRoom(instant) {
+  const start = Math.max(0, PHOTOS.findIndex((p) => p.room === roomFromHash()));
+  render(start, instant);
+}
+window.addEventListener("hashchange", () => {
+  if (PHOTOS[index].room !== roomFromHash()) showHashRoom(false);
+});
+showHashRoom(true);
+</script>
+</body>
+</html>
