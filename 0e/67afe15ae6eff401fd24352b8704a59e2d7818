@@ -1,0 +1,19 @@
+pano.html
+  s_11ad72b0d1ae93::t_dca91c42ce29c9 1-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0e67afe15ae6eff401fd24352b8704a59e2d7818",
+  "prompts": {},
+  "sessions": {
+    "s_11ad72b0d1ae93": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-31a035e2-7115-4f1a-8016-36bd760b5936",
+        "model": "unknown"
+      },
+      "human_author": "honghonghui.kyrie <honghonghui.kyrie@jd.com>"
+    }
+  }
+}
