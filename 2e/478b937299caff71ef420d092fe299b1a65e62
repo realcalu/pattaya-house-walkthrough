@@ -1,0 +1,21 @@
+index.html
+  s_11ad72b0d1ae93::t_62b098d562f26d 5,9,11-21,23-104,109-134,137-177,179-184,186-194,196-203,206-210,213-215,218-229,231-244,247-249,252,254-258,260-264,266-269,272-282,284-291,293-300,303-326,329-333,336,338-342,344-345,347-349,351-352,354
+tour.html
+  s_11ad72b0d1ae93::t_0a6f791446da14 1-357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2e478b937299caff71ef420d092fe299b1a65e62",
+  "prompts": {},
+  "sessions": {
+    "s_11ad72b0d1ae93": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-31a035e2-7115-4f1a-8016-36bd760b5936",
+        "model": "unknown"
+      },
+      "human_author": "honghonghui.kyrie <honghonghui.kyrie@jd.com>"
+    }
+  }
+}
