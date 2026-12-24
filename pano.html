@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
+<title>芭提雅独立屋 · Cycles 全景看房</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; height: 100dvh; overflow: hidden; background: #12161d; color: #fff;
+    font: 14px/1.45 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  #viewer { width: 100%; height: 100%; }
+  .panel { position: fixed; background: rgba(18,22,29,.72); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,.14); border-radius: 10px; }
+  #rooms { top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; padding: 8px;
+    display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; z-index: 5; }
+  #rooms::-webkit-scrollbar { display: none; }
+  button { font: inherit; color: #fff; background: rgba(255,255,255,.12); border: 0; border-radius: 8px;
+    padding: 8px 12px; min-height: 40px; white-space: nowrap; cursor: pointer; }
+  button.on { background: #c8954a; }
+  #hint { left: 10px; bottom: max(12px, env(safe-area-inset-bottom)); padding: 8px 12px; font-size: 12.5px; z-index: 5; }
+  #hint b { color: #ffd694; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 10px; background: #12161d; z-index: 8; text-align: center; padding: 24px; }
+  #bar { width: min(260px, 70vw); height: 6px; background: #333a46; border-radius: 3px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 8%; background: #c8954a; }
+  .pnlm-about-msg { display: none !important; }
+</style>
+</head>
+<body>
+<div id="loading">
+  <div id="msg">正在加载全景看房…</div>
+  <div id="bar"><i></i></div>
+</div>
+<div id="viewer"></div>
+<div id="rooms" class="panel"></div>
+<div id="hint" class="panel"><b>拖动</b> 环顾四周　<b>双指或滚轮</b> 缩放　<b>上方按钮</b> 换房间</div>
+<script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
+<script>
+const ROOMS = [
+  ["exterior", "前院外立面"],
+  ["start", "入户前院"],
+  ["living", "客厅"],
+  ["dining", "餐厅"],
+  ["kitchen", "厨房"],
+  ["master", "主卧"],
+  ["masterbath", "主卫"],
+  ["bed2", "次卧1"],
+  ["bed3", "次卧2"],
+  ["bath", "卫生间"],
+  ["secret", "密室"],
+  ["multi", "多功能房"],
+  ["carport", "车棚"],
+  ["sideyard", "侧院"],
+];
+
+const bar = document.getElementById("rooms");
+const buttons = {};
+ROOMS.forEach(([id, label]) => {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = () => go(id);
+  bar.appendChild(b);
+  buttons[id] = b;
+});
+
+let viewer = null;
+function mark(id) {
+  Object.entries(buttons).forEach(([key, btn]) => btn.classList.toggle("on", key === id));
+}
+function go(id) {
+  if (!viewer) return;
+  viewer.loadScene(id);
+  mark(id);
+  history.replaceState(null, "", "#" + id);
+}
+function start(first) {
+  const scenes = {};
+  ROOMS.forEach(([id]) => {
+    scenes[id] = {
+      type: "equirectangular",
+      panorama: "panos/" + id + ".jpg",
+      autoLoad: true,
+      showControls: false,
+      compass: false,
+      hfov: 100,
+      minHfov: 50,
+      maxHfov: 120,
+    };
+  });
+  viewer = pannellum.viewer("viewer", {
+    default: { firstScene: first, sceneFadeDuration: 400, autoLoad: true },
+    scenes,
+  });
+  viewer.on("load", () => {
+    document.getElementById("loading").style.display = "none";
+  });
+  viewer.on("scenechange", mark);
+  mark(first);
+}
+Promise.all(ROOMS.map(([id]) => fetch("panos/" + id + ".jpg", { method: "HEAD" }).then(r => {
+  if (!r.ok) throw new Error(id);
+}))).then(() => {
+  const hash = location.hash.replace("#", "");
+  start(ROOMS.some(([id]) => id === hash) ? hash : "start");
+}).catch(() => {
+  document.getElementById("msg").textContent = "全景图还没准备好，请稍后再打开。";
+});
+</script>
+</body>
+</html>
