@@ -1,0 +1,21 @@
+index.html
+  s_11ad72b0d1ae93::t_840e23ce7021ee 63
+walkthrough.html
+  s_11ad72b0d1ae93::t_538b311d27d713 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fe74fd5f274d8b567f92f9c49a6af607ab68ef07",
+  "prompts": {},
+  "sessions": {
+    "s_11ad72b0d1ae93": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-31a035e2-7115-4f1a-8016-36bd760b5936",
+        "model": "unknown"
+      },
+      "human_author": "honghonghui.kyrie <honghonghui.kyrie@jd.com>"
+    }
+  }
+}
