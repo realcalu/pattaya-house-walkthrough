@@ -1,0 +1,695 @@
+<!doctype html>
+<!--
+  芭提雅单层独立屋 · 第一人称漫游
+  启动: 在本文件所在目录执行  python3 -m http.server 8765
+  然后打开  http://localhost:8765/walkthrough.html
+  (浏览器不允许 file:// 直接读取 .glb; Three.js 从 jsDelivr CDN 加载, 需要联网)
+
+  画质: Blender Cycles 烘焙光照贴图 (textures/lightmap.jpg) + 房间 HDR 反射探针
+  (textures/probe_*.hdr) + 蓝调天空 (textures/sky.jpg) + 地砖实时平面反射 + Bloom。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
+<title>芭提雅单层独立屋 · 第一人称漫游</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; height: 100dvh; overflow: hidden; background: #1b2230;
+    overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+    font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #fff; }
+  canvas#view { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas#view:active { cursor: grabbing; }
+  .panel { position: fixed; background: rgba(20,24,30,.66); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,.14); border-radius: 10px; }
+  #rooms { top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; padding: 8px;
+    display: flex; flex-wrap: wrap; gap: 6px; z-index: 5; }
+  button { font: inherit; color: #fff; background: rgba(255,255,255,.12); border: 0; border-radius: 6px;
+    padding: 4px 11px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:hover { background: rgba(255,255,255,.26); }
+  button.on { background: #c8954a; }
+  #rooms .sep { width: 1px; background: rgba(255,255,255,.2); margin: 2px 4px; }
+  #help { left: 10px; bottom: 10px; padding: 9px 13px; font-size: 12.5px; }
+  #help b { color: #ffd694; }
+  #map { right: 10px; bottom: 10px; width: 220px; height: 205px; padding: 6px; }
+  #map canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%;
+    background: rgba(255,255,255,.85); box-shadow: 0 0 3px #000; pointer-events: none; display: none; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 12px; background: #161a21; text-align: center; padding: 20px; z-index: 10; }
+  #bar { width: 260px; height: 6px; background: #333a46; border-radius: 3px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #c8954a; }
+  code { background: rgba(255,255,255,.12); padding: 1px 6px; border-radius: 4px; }
+  #joy, #mobileHint, #mapToggle { display: none; }
+  #joy { position: fixed; left: max(16px, env(safe-area-inset-left));
+    bottom: max(18px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%;
+    background: rgba(20,24,30,.42); border: 1px solid rgba(255,255,255,.22); z-index: 6; touch-action: none; }
+  #joy .knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px;
+    border-radius: 50%; background: rgba(255,214,148,.82); box-shadow: 0 4px 16px rgba(0,0,0,.28); }
+  #mobileHint { position: fixed; right: 12px; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 118px);
+    max-width: 46vw; padding: 8px 10px; font-size: 12px; line-height: 1.45; z-index: 5; }
+  #mobileHint b { color: #ffd694; }
+  #mapToggle { position: fixed; right: 12px; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 72px);
+    z-index: 6; min-height: 40px; padding: 8px 12px; border-radius: 8px;
+    background: rgba(20,24,30,.72); border: 1px solid rgba(255,255,255,.18); }
+  @media (max-width: 820px), (pointer: coarse) {
+    #help { display: none; }
+    #map { display: none; right: 12px; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 120px);
+      width: min(220px, 58vw); height: 180px; }
+    body.show-map #map { display: block; }
+    #joy, #mobileHint, #mapToggle { display: block; }
+    #rooms { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    #rooms::-webkit-scrollbar { display: none; }
+    button { padding: 8px 12px; min-height: 40px; white-space: nowrap; }
+    #loading { padding: 28px; }
+  }
+  body.overview #joy, body.overview #mobileHint { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loading">
+  <div id="msg">正在加载房屋模型（约 44MB）…<br>手机请稍候，建议使用 Wi-Fi</div>
+  <div id="bar"><i></i></div>
+</div>
+<div id="rooms" class="panel"></div>
+<div id="help" class="panel">
+  <b>点击画面</b> 锁定鼠标转视角 (<b>Esc</b> 释放)，或<b>按住拖拽</b><br>
+  <b>W A S D / 方向键</b> 走动　<b>Shift</b> 加速<br>
+  <b>Q / E</b> 降低 / 升高视角　<b>F</b> 恢复身高<br>
+  <b>R</b> 屋顶开关　<b>C</b> 穿墙开关　<b>H</b> 画质切换　<b>点小地图</b> 传送<br>
+  <span id="fps" style="opacity:.65">帧率 --</span>
+</div>
+<div id="map" class="panel"><canvas></canvas></div>
+<div id="joy" aria-label="移动摇杆"><div class="knob"></div></div>
+<div id="mobileHint" class="panel"><b>左手摇杆</b> 走动<br><b>右手拖动</b> 转视角<br>上方按钮跳转房间</div>
+<button id="mapToggle" type="button">地图</button>
+<div id="cross"></div>
+
+<script>
+  // 模块脚本加载失败 (file:// 或 CDN 不可达) 时给出提示
+  if (location.protocol === 'file:') {
+    document.getElementById('msg').innerHTML =
+      '浏览器不能从 file:// 读取模型。<br>请在本目录运行 <code>python3 -m http.server 8765</code><br>' +
+      '再打开 <code>http://localhost:8765/walkthrough.html</code>';
+  }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// 坐标约定: 下面所有房间数据用 Blender 坐标 (x 向东, y 向北, z 向上, 单位米)
+const V = (x, y, z) => new THREE.Vector3(x, z, -y);
+const EYE = 1.6, RADIUS = 0.2;
+
+const IS_MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 820;
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.domElement.id = 'view';
+const HI_RATIO = Math.min(devicePixelRatio, IS_MOBILE ? 1.25 : 1.6);
+renderer.setPixelRatio(HI_RATIO);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.info.autoReset = false;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
+camera.rotation.order = 'YXZ';
+
+// ---------- 后期: HDR 离屏渲染(4x MSAA) → Bloom 辉光 → 白平衡 → ACES ----------
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4 }));
+composer.setPixelRatio(HI_RATIO);
+composer.setSize(innerWidth, innerHeight);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.34, 0.5, 1.7);
+composer.addPass(bloom);
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, gain: { value: new THREE.Vector3(1, 1, 1) } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 gain; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - 0.5;
+      gl_FragColor = vec4(c.rgb * gain * (1.0 - 0.22 * dot(d, d)), c.a); }`,
+});
+composer.addPass(grade);
+composer.addPass(new OutputPass());
+let highQuality = !IS_MOBILE;
+
+// ---------- 地砖实时平面反射 ----------
+const PLANE_Y = 0.12;                                   // 室内地面标高
+const reflRT = new THREE.WebGLRenderTarget(512, 512, {
+  type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+});
+const reflUni = {
+  reflMap: { value: reflRT.texture }, reflMatrix: { value: new THREE.Matrix4() }, reflOn: { value: 1 },
+};
+const mirrorCam = new THREE.PerspectiveCamera();
+const floorMeshes = [];
+function sizeReflection() {
+  const v = renderer.getDrawingBufferSize(new THREE.Vector2());
+  reflRT.setSize(Math.round(v.x * 0.5), Math.round(v.y * 0.5));
+}
+sizeReflection();
+function renderReflection() {
+  camera.updateMatrixWorld();
+  const n = new THREE.Vector3(0, 1, 0), o = new THREE.Vector3(0, PLANE_Y, 0);
+  const eyePos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  if (eyePos.y <= PLANE_Y) return;
+  const rot = new THREE.Matrix4().extractRotation(camera.matrixWorld);
+  const view = o.clone().sub(eyePos).reflect(n).negate().add(o);
+  const look = new THREE.Vector3(0, 0, -1).applyMatrix4(rot).add(eyePos);
+  const target = o.clone().sub(look).reflect(n).negate().add(o);
+  mirrorCam.position.copy(view);
+  mirrorCam.up.set(0, 1, 0).applyMatrix4(rot).reflect(n);
+  mirrorCam.lookAt(target);
+  mirrorCam.far = camera.far;
+  mirrorCam.updateMatrixWorld();
+  mirrorCam.projectionMatrix.copy(camera.projectionMatrix);
+  reflUni.reflMatrix.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
+    .multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
+  // 斜近平面裁剪: 只画地面以上的物体
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, o).applyMatrix4(mirrorCam.matrixWorldInverse);
+  const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+  const P = mirrorCam.projectionMatrix.elements;
+  const q = new THREE.Vector4((Math.sign(clip.x) + P[8]) / P[0], (Math.sign(clip.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]);
+  clip.multiplyScalar(2 / clip.dot(q));
+  P[2] = clip.x; P[6] = clip.y; P[10] = clip.z + 1 - 0.003; P[14] = clip.w;
+
+  floorMeshes.forEach(m => { m.visible = false; });     // 避免反射贴图自采样
+  renderer.setRenderTarget(reflRT);
+  renderer.render(scene, mirrorCam);
+  renderer.setRenderTarget(null);
+  floorMeshes.forEach(m => { m.visible = true; });
+}
+
+// ---------- 材质: 烘焙光照 + 地面反射 ----------
+function patchMaterial(m, lightmapped, floor) {
+  if (!lightmapped && !floor) return;
+  m.onBeforeCompile = shader => {
+    let maps = THREE.ShaderChunk.lights_fragment_maps;
+    if (lightmapped) {                                   // 漫反射环境光已烘进光照贴图
+      maps = maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '');
+    }
+    if (floor) maps = maps.replace('radiance += getIBLRadiance(', 'radiance += 0.12 * getIBLRadiance(');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', maps);
+    if (!floor) return;
+    Object.assign(shader.uniforms, reflUni);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vReflW;\nvarying float vReflUp;')
+      .replace('#include <fog_vertex>', `#include <fog_vertex>
+        vReflW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vReflUp = normalize(mat3(modelMatrix) * objectNormal).y;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D reflMap; uniform mat4 reflMatrix; uniform float reflOn;
+        varying vec3 vReflW; varying float vReflUp;`)
+      .replace('#include <opaque_fragment>', `
+        if (reflOn > 0.5 && vReflUp > 0.9 && abs(vReflW.y - ${PLANE_Y.toFixed(3)}) < 0.045) {
+          vec4 rp = reflMatrix * vec4(vReflW, 1.0);
+          vec2 ruv = rp.xy / rp.w;
+          float lod = 0.6 + 2.5 * roughnessFactor;
+          vec2 px = exp2(lod) / vec2(textureSize(reflMap, 0));
+          vec3 rc = textureLod(reflMap, ruv, lod).rgb * 0.36;
+          rc += textureLod(reflMap, ruv + px * vec2(0.7, 0.25), lod).rgb * 0.16;
+          rc += textureLod(reflMap, ruv + px * vec2(-0.25, 0.9), lod).rgb * 0.16;
+          rc += textureLod(reflMap, ruv + px * vec2(-0.7, -0.25), lod).rgb * 0.16;
+          rc += textureLod(reflMap, ruv + px * vec2(0.25, -1.3), lod).rgb * 0.16;
+          float NoV = saturate(dot(normalize(vViewPosition), normal));
+          float F = 0.17 + 0.83 * pow(1.0 - NoV, 3.5);
+          F *= 1.0 - smoothstep(0.22, 0.55, roughnessFactor);     // 砖缝不反光
+          outgoingLight = outgoingLight * (1.0 - F) + min(rc, vec3(6.0)) * F;
+        }
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `lm${+lightmapped}fl${+floor}`;
+}
+
+// ---------- 房间环境贴图 ----------
+const envs = {};
+let envName = '';
+const BEDROOMS = [[1.2, 3.9, 4.85, 10.8], [1.2, 12.0, 8.9, 15.7]];
+function updateEnvironment(dt) {
+  const indoor = overview || floorZ(pos.x, pos.y) > 0.11;
+  let name = 'porch';
+  if (indoor) name = BEDROOMS.some(([a, b, c, d]) => pos.x >= a && pos.x <= c && pos.y >= b && pos.y <= d) ? 'master' : 'living';
+  if (overview) name = 'porch';
+  if (name !== envName && envs[name]) { envName = name; scene.environment = envs[name]; }
+  // 人眼适应: 室内外曝光与白平衡平滑过渡
+  const k = Math.min(1, dt * 3);
+  const exposure = overview ? 1.15 : indoor ? 0.84 : 1.1;
+  renderer.toneMappingExposure += (exposure - renderer.toneMappingExposure) * k;
+  const g = indoor && !overview ? [0.94, 0.995, 1.09] : [1.0, 1.0, 1.02];
+  grade.uniforms.gain.value.lerp(new THREE.Vector3(...g), k);
+}
+
+// ---------- 状态 ----------
+let colliders = [], floors = [];
+let yaw = 0, pitch = 0, eye = EYE, roofOn = true, collide = true, overview = false, ready = false;
+const pos = { x: 10.2, y: 0.9 };
+let smoothFloor = 0;
+const roofParts = [];
+const keys = new Set();
+const joy = { x: 0, y: 0, active: false, id: null };
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enabled = false;
+orbit.enableDamping = true;
+orbit.maxPolarAngle = Math.PI * 0.47;
+orbit.minDistance = 6;
+orbit.maxDistance = 60;
+
+// ---------- 房间跳转 ----------
+const ROOMS = [
+  ['前院外立面', [14.6, -5.2], [9.4, 4.0, 1.5]],
+  ['入户前院', [10.2, 0.9], [8.4, 6.0, 1.45]],
+  ['客厅', [6.3, 10.2], [8.0, 6.3, 1.0]],
+  ['餐厅', [11.2, 9.6], [9.6, 7.0, 0.9]],
+  ['厨房', [12.75, 10.0], [13.7, 7.2, 1.0]],
+  ['主卧', [4.1, 8.0], [2.2, 4.8, 0.9]],
+  ['主卫', [2.2, 9.95], [3.1, 10.7, 1.05]],
+  ['次卧1', [6.4, 12.35], [8.3, 14.6, 0.9]],
+  ['次卧2', [5.25, 12.8], [2.8, 15.3, 1.0]],
+  ['卫生间', [4.55, 11.15], [2.0, 11.9, 0.95]],
+  ['密室', [9.35, 10.85], [11.3, 13.0, 0.9]],
+  ['多功能房', [12.5, 15.2], [13.3, 10.6, 1.2]],
+  ['车棚', [16.6, 1.0], [11.0, 6.0, 1.3]],
+  ['侧院', [15.6, 6.8], [16.0, 12.0, 1.4]],
+];
+
+const bar = document.getElementById('rooms');
+const mkBtn = (text, fn) => {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.onclick = () => { fn(b); b.blur(); };
+  bar.appendChild(b);
+  return b;
+};
+const roomBtns = ROOMS.map(([name]) => mkBtn(name, () => goTo(name)));
+const overBtn = mkBtn('俯瞰全局', () => goOverview());
+bar.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
+const roofBtn = mkBtn('隐藏屋顶', () => setRoof(!roofOn));
+const clipBtn = mkBtn('穿墙: 关', () => setCollide(!collide));
+const hqBtn = mkBtn(highQuality ? '画质: 高' : '画质: 流畅', () => setQuality(!highQuality));
+if (!highQuality) hqBtn.classList.add('on');
+function setQuality(hi) {
+  highQuality = hi;
+  const ratio = hi ? HI_RATIO : 1;
+  renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight);
+  composer.setPixelRatio(ratio); composer.setSize(innerWidth, innerHeight);
+  sizeReflection();
+  bloom.enabled = hi;
+  reflUni.reflOn.value = hi && !overview ? 1 : 0;
+  hqBtn.textContent = hi ? '画质: 高' : '画质: 流畅';
+  hqBtn.classList.toggle('on', !hi);
+}
+setQuality(highQuality);
+
+function mark(btn) {
+  [...roomBtns, overBtn].forEach(b => b.classList.toggle('on', b === btn));
+}
+function setRoof(on) {
+  roofOn = on;
+  roofParts.forEach(o => { o.visible = on; });
+  roofBtn.textContent = on ? '隐藏屋顶' : '显示屋顶';
+  roofBtn.classList.toggle('on', !on);
+}
+function setCollide(on) {
+  collide = on;
+  clipBtn.textContent = on ? '穿墙: 关' : '穿墙: 开';
+  clipBtn.classList.toggle('on', !on);
+}
+function lookAt(tx, ty, tz) {
+  const dx = tx - pos.x, dy = ty - pos.y, dz = tz - (smoothFloor + eye);
+  yaw = Math.atan2(-dx, dy);
+  pitch = Math.atan2(dz, Math.hypot(dx, dy));
+}
+function goTo(name) {
+  const i = ROOMS.findIndex(r => r[0] === name);
+  if (i < 0) return;
+  const [, p, t] = ROOMS[i];
+  if (overview) { overview = false; document.body.classList.remove('overview'); orbit.enabled = false; setRoof(true); }
+  camera.fov = 70; camera.updateProjectionMatrix();
+  [pos.x, pos.y] = nearestFree(p[0], p[1]);
+  eye = EYE;
+  smoothFloor = floorZ(pos.x, pos.y);
+  lookAt(...t);
+  mark(roomBtns[i]);
+}
+function goOverview() {
+  overview = true;
+  document.body.classList.add('overview');
+  document.exitPointerLock?.();
+  setRoof(false);
+  camera.fov = 45; camera.updateProjectionMatrix();
+  camera.position.copy(V(9, -8, 21));
+  orbit.target.copy(V(9, 8, 0));
+  orbit.enabled = true;
+  orbit.update();
+  mark(overBtn);
+}
+
+// ---------- 碰撞 ----------
+function floorZ(x, y) {
+  let z = 0;
+  for (const f of floors) if (x >= f[0] && x <= f[2] && y >= f[1] && y <= f[3] && f[4] > z) z = f[4];
+  return z;
+}
+// 返回与“人”(圆柱)重叠的总深度, 0 表示可站立
+function penetration(x, y) {
+  const z = floorZ(x, y);
+  let sum = 0;
+  for (const [a, b, c, d, z0, z1] of colliders) {
+    if (z1 < z + 0.3 || z0 > z + 1.7) continue;
+    const dx = Math.max(a - x, 0, x - c), dy = Math.max(b - y, 0, y - d);
+    const q = dx * dx + dy * dy;
+    if (q < RADIUS * RADIUS) {
+      const inside = q === 0 ? Math.min(x - a, c - x, y - b, d - y) : 0;
+      sum += RADIUS - Math.sqrt(q) + inside;
+    }
+  }
+  return sum;
+}
+function nearestFree(x, y) {
+  if (!penetration(x, y)) return [x, y];
+  for (let r = 0.05; r <= 1.5; r += 0.05)
+    for (let k = 0; k < 32; k++) {
+      const a = k / 32 * Math.PI * 2;
+      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      if (!penetration(px, py)) return [px, py];
+    }
+  return [x, y];
+}
+function move(dx, dy) {
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.05));
+  const free = !collide || eye > 3.2;           // 升到墙顶以上时自由飞行
+  for (let i = 0; i < n; i++) {
+    for (const [sx, sy] of [[dx / n, 0], [0, dy / n]]) {
+      if (!sx && !sy) continue;
+      const nx = pos.x + sx, ny = pos.y + sy;
+      // 万一卡在家具里, 允许朝“重叠变小”的方向走出来
+      if (free || penetration(nx, ny) === 0 || penetration(nx, ny) < penetration(pos.x, pos.y)) {
+        pos.x = nx; pos.y = ny;
+      }
+    }
+  }
+  pos.x = THREE.MathUtils.clamp(pos.x, -8, 27);
+  pos.y = THREE.MathUtils.clamp(pos.y, -12, 25);
+}
+
+// ---------- 输入 ----------
+const dom = renderer.domElement;
+let dragging = false, moved = 0, last = null;
+dom.addEventListener('pointerdown', e => {
+  if (overview) return;
+  dragging = true; moved = 0; last = [e.clientX, e.clientY];
+  if (!document.pointerLockElement) dom.setPointerCapture(e.pointerId);
+});
+dom.addEventListener('pointerup', e => {
+  if (dragging && moved < 5 && e.pointerType === 'mouse' && !document.pointerLockElement) {
+    dom.requestPointerLock()?.catch?.(() => {});
+  }
+  dragging = false;
+});
+dom.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') dragging = false; });
+dom.addEventListener('pointercancel', () => { dragging = false; });
+addEventListener('pointermove', e => {
+  if (overview) return;
+  let dx, dy, k;
+  if (document.pointerLockElement) { dx = e.movementX; dy = e.movementY; k = 0.0022; }
+  else if (dragging) {
+    dx = e.clientX - last[0]; dy = e.clientY - last[1]; last = [e.clientX, e.clientY];
+    moved += Math.abs(dx) + Math.abs(dy);
+    dx = -dx; dy = -dy; k = 0.0042;               // 拖拽: 抓着画面转
+  } else return;
+  yaw -= dx * k;
+  pitch = THREE.MathUtils.clamp(pitch - dy * k, -1.45, 1.45);
+});
+document.addEventListener('pointerlockchange', () => {
+  document.getElementById('cross').style.display = document.pointerLockElement ? 'block' : 'none';
+});
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  keys.add(e.code);
+  if (e.repeat) return;
+  if (e.code === 'KeyR') setRoof(!roofOn);
+  if (e.code === 'KeyC') setCollide(!collide);
+  if (e.code === 'KeyF') eye = EYE;
+  if (e.code === 'KeyH') setQuality(!highQuality);
+  if (overview && /^(Key[WASD]|Arrow)/.test(e.code)) goTo('入户前院');
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+function fitView() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  sizeReflection();
+}
+addEventListener('resize', () => {
+  fitView();
+  const mobileNow = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 820;
+  if (mobileNow && highQuality) setQuality(false);
+});
+addEventListener('orientationchange', () => setTimeout(fitView, 250));
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (e.target === document.body || e.target === dom) e.preventDefault(); }, { passive: false });
+
+const joyEl = document.getElementById('joy');
+const knobEl = joyEl.querySelector('.knob');
+const mapToggle = document.getElementById('mapToggle');
+mapToggle.onclick = () => {
+  document.body.classList.toggle('show-map');
+  mapToggle.classList.toggle('on', document.body.classList.contains('show-map'));
+};
+function setJoy(clientX, clientY) {
+  const r = joyEl.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let dx = clientX - cx, dy = clientY - cy;
+  const max = r.width * 0.36, len = Math.hypot(dx, dy) || 1;
+  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+  knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+  joy.x = dx / max;
+  joy.y = -dy / max;
+}
+function resetJoy() {
+  joy.x = 0; joy.y = 0; joy.active = false; joy.id = null;
+  knobEl.style.transform = 'translate(0, 0)';
+}
+joyEl.addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  joy.active = true; joy.id = e.pointerId;
+  joyEl.setPointerCapture(e.pointerId);
+  setJoy(e.clientX, e.clientY);
+});
+joyEl.addEventListener('pointermove', e => {
+  if (!joy.active || e.pointerId !== joy.id) return;
+  e.preventDefault();
+  setJoy(e.clientX, e.clientY);
+});
+joyEl.addEventListener('pointerup', e => { if (e.pointerId === joy.id) resetJoy(); });
+joyEl.addEventListener('pointercancel', e => { if (e.pointerId === joy.id) resetJoy(); });
+
+// ---------- 小地图 ----------
+const map = document.querySelector('#map canvas');
+const mctx = map.getContext('2d');
+const MAP = { x0: -0.5, y0: -1.0, x1: 18.5, y1: 16.5 };
+let mapBase = null, mapS = 1;
+function buildMap() {
+  map.width = 416; map.height = 386;
+  mapS = Math.min(map.width / (MAP.x1 - MAP.x0), map.height / (MAP.y1 - MAP.y0));
+  mapBase = document.createElement('canvas');
+  mapBase.width = map.width; mapBase.height = map.height;
+  const c = mapBase.getContext('2d');
+  const rect = (a, b, d, e) => c.fillRect((a - MAP.x0) * mapS, (MAP.y1 - e) * mapS, (d - a) * mapS, (e - b) * mapS);
+  c.fillStyle = 'rgba(255,255,255,.13)';
+  for (const f of floors) rect(f[0], f[1], f[2], f[3]);
+  c.fillStyle = 'rgba(235,238,245,.75)';
+  for (const [a, b, d, e, z0, z1] of colliders) if (z0 < 1.6 && z1 > 0.5) rect(a, b, d, e);
+  c.fillStyle = '#ffd694';
+  c.font = '20px sans-serif';
+  c.textAlign = 'center';
+  for (const [t, x, y] of [['客厅', 6.7, 8.3], ['餐厅', 10.4, 9.4], ['厨房', 13.2, 9.3], ['主卧', 3.0, 7.0],
+    ['次卧1', 7.4, 13.1], ['次卧2', 3.5, 13.4], ['密室', 10.4, 12.0], ['车棚', 15.5, 3.5]])
+    c.fillText(t, (x - MAP.x0) * mapS, (MAP.y1 - y) * mapS);
+}
+function drawMap() {
+  if (!mapBase) return;
+  mctx.clearRect(0, 0, map.width, map.height);
+  mctx.drawImage(mapBase, 0, 0);
+  if (overview) return;
+  const px = (pos.x - MAP.x0) * mapS, py = (MAP.y1 - pos.y) * mapS;
+  const a = -Math.PI / 2 - yaw;
+  mctx.fillStyle = 'rgba(255,170,60,.35)';
+  mctx.beginPath(); mctx.moveTo(px, py); mctx.arc(px, py, 38, a - 0.6, a + 0.6); mctx.fill();
+  mctx.fillStyle = '#ff9d2e';
+  mctx.beginPath(); mctx.arc(px, py, 7, 0, Math.PI * 2); mctx.fill();
+}
+map.addEventListener('click', e => {
+  const r = map.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * map.width / mapS + MAP.x0;
+  const y = MAP.y1 - (e.clientY - r.top) / r.height * map.height / mapS;
+  if (overview) goTo('入户前院');
+  [pos.x, pos.y] = nearestFree(x, y);
+  mark(null);
+});
+
+// ---------- 加载模型 ----------
+// 植物 / 远景是大量共享网格的节点, 合并成 InstancedMesh 降低 draw call
+function instanceRepeats(root) {
+  const groups = new Map();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const k = o.geometry.uuid + o.material.uuid;
+    (groups.get(k) || groups.set(k, []).get(k)).push(o);
+  });
+  for (const list of groups.values()) {
+    if (list.length < 3) continue;
+    const im = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
+    list.forEach((o, i) => { im.setMatrixAt(i, o.matrixWorld); o.removeFromParent(); });
+    scene.add(im);
+  }
+}
+
+const fill = document.querySelector('#bar i');
+const pmrem = new THREE.PMREMGenerator(renderer);
+const texLoader = new THREE.TextureLoader();
+
+const loadModel = new GLTFLoader().loadAsync('house.glb', e => {
+  fill.style.width = Math.min(92, e.loaded / (e.total || 40e6) * 92) + '%';
+});
+const loadLightmap = texLoader.loadAsync('textures/lightmap.jpg').then(t => {
+  t.flipY = false;
+  t.channel = 1;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = false;                 // 图块紧密排列, mipmap 会串色
+  t.minFilter = THREE.LinearFilter;
+  return t;
+});
+const loadSky = texLoader.loadAsync('textures/sky.jpg').then(t => {
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  return t;
+});
+const loadProbes = Promise.all(['living', 'master', 'porch'].map(async name => {
+  const t = await new RGBELoader().loadAsync(`textures/probe_${name}.hdr`);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  envs[name] = pmrem.fromEquirectangular(t).texture;
+  t.dispose();
+}));
+
+Promise.all([loadModel, loadLightmap, loadSky, loadProbes]).then(async ([gltf, lightmap, sky]) => {
+  const root = gltf.scene;
+  let meta = null;
+  root.updateMatrixWorld(true);
+  root.traverse(o => { if (o.userData?.meta) meta = JSON.parse(o.userData.meta); });
+  if (!meta) throw new Error('house.glb 缺少 META 元数据');
+  const cache = new Map();
+  root.traverse(o => {
+    if (/^(ROOF|CEIL|CEILFIX)_/.test(o.name)) roofParts.push(o);
+    if (!o.isMesh) return;
+    const lightmapped = !!o.geometry.attributes.uv1;
+    const floor = /^floor_(living|kitchen|bed|bath|porch)$/.test(o.material.name);
+    const key = o.material.uuid + (lightmapped ? 'L' : '');
+    let m = cache.get(key);
+    if (!m) {
+      m = lightmapped ? o.material.clone() : o.material;
+      if (lightmapped) {
+        m.lightMap = lightmap;
+        m.lightMapIntensity = meta.lightmapScale * Math.PI;
+      }
+      if (floor) { m.clearcoat = 0; }
+      if (m.transparent) m.depthWrite = false;
+      m.side = THREE.DoubleSide;
+      if (m.map) m.map.anisotropy = 8;
+      if (m.normalMap) m.normalMap.anisotropy = 4;
+      patchMaterial(m, lightmapped, floor);
+      cache.set(key, m);
+    }
+    o.material = m;
+    if (floor) floorMeshes.push(o);
+  });
+  colliders = meta.colliders;
+  floors = meta.floors;
+  scene.add(root);
+  instanceRepeats(root);
+  scene.background = sky;
+  scene.environment = envs.living;
+  buildMap();
+
+  const q = new URLSearchParams(location.search).get('room');
+  if (q === '俯瞰全局') goOverview(); else goTo(ROOMS.some(r => r[0] === q) ? q : '入户前院');
+  updateEnvironment(10);
+  fill.style.width = '96%';
+  await renderer.compileAsync(scene, camera);
+  document.getElementById('loading').remove();
+  ready = true;
+}).catch(err => {
+  console.error(err);
+  document.getElementById('msg').innerHTML =
+    '模型或贴图加载失败。请确认 house.glb 与 textures/ 目录和本页面同目录，并通过 <code>python3 -m http.server 8765</code> 访问。';
+});
+
+// ---------- 主循环 ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (overview) orbit.update();
+  else if (ready) {
+    const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) + joy.y;
+    const s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x;
+    if (Math.abs(f) > 0.08 || Math.abs(s) > 0.08) {
+      const mag = Math.min(1, Math.hypot(f, s));
+      const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4.2 : 1.9) * dt * mag / Math.hypot(f, s);
+      move((-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed, (Math.cos(yaw) * f + Math.sin(yaw) * s) * speed);
+    }
+    eye = THREE.MathUtils.clamp(eye + ((keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0)) * 1.4 * dt, 0.5, 9);
+    smoothFloor += (floorZ(pos.x, pos.y) - smoothFloor) * Math.min(1, dt * 12);
+    camera.position.copy(V(pos.x, pos.y, smoothFloor + eye));
+    camera.rotation.set(pitch, yaw, 0);
+  }
+  drawMap();
+  if (!ready) return;
+  updateEnvironment(dt);
+  renderer.info.reset();
+  reflUni.reflOn.value = highQuality && !overview ? 1 : 0;
+  if (reflUni.reflOn.value) renderReflection();
+  composer.render();
+  tickFps();
+});
+
+let frames = 0, fpsAt = performance.now(), fps = 0;
+function tickFps() {
+  frames++;
+  const now = performance.now();
+  if (now - fpsAt > 800) {
+    fps = Math.round(frames * 1000 / (now - fpsAt));
+    frames = 0; fpsAt = now;
+    document.getElementById('fps').textContent = `帧率 ${fps} FPS`;
+  }
+}
+
+// 调试接口
+window.house = { scene, renderer, bloom, reflUni, goTo, goOverview, setRoof, setQuality, move, penetration, nearestFree, ROOMS,
+  look: (y, p) => { yaw = y; pitch = p; }, place: (x, y) => { pos.x = x; pos.y = y; smoothFloor = floorZ(x, y); },
+  state: () => ({ ready, x: pos.x, y: pos.y, eye, yaw, pitch, floor: smoothFloor, roofOn, overview, fps, envName,
+    calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
+</script>
+</body>
+</html>
