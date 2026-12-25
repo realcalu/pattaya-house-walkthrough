@@ -1,0 +1,19 @@
+index.html
+  s_11ad72b0d1ae93::t_eb52def58de88b 2-10,14,18,21-68,70,72-77,80-82,84-97,99-105,107-116,118-120,122-130,132-152,154-166,168-192,194-198,201-238,240,243-258,261-268,270-275,277-293,295-319,321,323-365,367-384,386-409,411-413,415-425,427-464,466-469,471-473,475-503,505-508,510-531,533-568,570-675,677-693
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bd473345ec1e3e0497613e3bbb7a74fbcea85c82",
+  "prompts": {},
+  "sessions": {
+    "s_11ad72b0d1ae93": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-31a035e2-7115-4f1a-8016-36bd760b5936",
+        "model": "unknown"
+      },
+      "human_author": "honghonghui.kyrie <honghonghui.kyrie@jd.com>"
+    }
+  }
+}
